@@ -112,29 +112,40 @@ abstract class NHentaiNet :
         }
 
         // Free text, incl. site syntax: tag:"sole female" artist:"..." language:english -tag:"..."
+        // /search rejects empty queries (400 "at least 1 character") — exactly the
+        // filters-only browse Mihon sends — so blank becomes the match-all "*".
         return paginated(
             page,
             "$baseUrl/api/v2/search".toHttpUrl().newBuilder()
-                .addQueryParameter("query", query)
+                .addQueryParameter("query", query.ifBlank { "*" })
                 .addQueryParameter("sort", sort)
                 .addQueryParameter("page", page.toString())
                 .build(),
         )
     }
 
+    // Hits only; misses re-resolve (cheap) so a transient failure is never cached.
+    private val tagIdCache = android.util.LruCache<String, Int>(64)
+
     /** Resolves a plain query to a tag id via the autocomplete endpoint, on an exact name/slug match only. */
     private suspend fun lookupTagId(query: String): Int? {
         val trimmed = query.trim()
         if (trimmed.isEmpty() || trimmed.any { it in ":\":" }) return null
-        val tags = client.post(
-            "$baseUrl/api/v2/tags/search",
-            Fetch.XHR,
-            AutocompleteRequestDto(query = trimmed, limit = 10).toJsonRequestBody(),
-        ).parseAs<List<TagDto>>()
+        val cacheKey = trimmed.lowercase()
+        tagIdCache.get(cacheKey)?.let { return it }
+        // Best-effort (same payload the website sends: {"limit":10,"query":"..."}):
+        // a failure here, e.g. rate limiting, must not fail the actual search.
+        val tags = runCatching {
+            client.post(
+                "$baseUrl/api/v2/tags/search",
+                Fetch.XHR,
+                AutocompleteRequestDto(query = trimmed, limit = 10).toJsonRequestBody(),
+            ).parseAs<List<TagDto>>()
+        }.getOrDefault(emptyList())
         val slug = trimmed.replace(' ', '-')
         return tags.firstOrNull {
             it.name.equals(trimmed, ignoreCase = true) || it.slug.equals(slug, ignoreCase = true)
-        }?.id
+        }?.id?.also { tagIdCache.put(cacheKey, it) }
     }
 
     private suspend fun paginated(page: Int, url: HttpUrl): MangasPage {
