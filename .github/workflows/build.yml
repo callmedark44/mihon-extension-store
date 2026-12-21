@@ -1,0 +1,65 @@
+name: Build NHentai.net extension
+
+# Anti-spam: manual or push-to-main only (no cron), paths-filtered, and
+# concurrency cancels superseded runs instead of queueing them.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "res/**"
+      - "build.gradle.kts"
+      - ".github/workflows/build.yml"
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout this repo (the extension)
+        uses: actions/checkout@v4
+
+      - name: Checkout keiyoushi/extensions-source
+        uses: actions/checkout@v4
+        with:
+          repository: keiyoushi/extensions-source
+          path: upstream
+
+      - name: Copy extension into src/all/nhentainet
+        run: |
+          mkdir -p upstream/src/all/nhentainet
+          cp -r build.gradle.kts src res upstream/src/all/nhentainet/
+          ls -R upstream/src/all/nhentainet | head -n 30
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Build extension APK (this module only)
+        working-directory: upstream
+        run: |
+          # Try the conventional project path first; fall back to whatever
+          # `./gradlew projects` lists, so a rename never needs a re-push.
+          if ! ./gradlew :src:all:nhentainet:assembleDebug --stacktrace; then
+          proj=$(./gradlew projects --console=plain 2>/dev/null | grep -i nhentainet | grep -oE "Project ':[^']+'" | head -n1 | sed "s/Project '//;s/'//")
+            echo "Falling back to project: $proj"
+            ./gradlew "${proj}:assembleDebug" --stacktrace
+          fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nhentai-net-mihon-apk
+          path: upstream/src/all/nhentainet/build/outputs/apk/**/debug/*.apk
+          if-no-files-found: error
