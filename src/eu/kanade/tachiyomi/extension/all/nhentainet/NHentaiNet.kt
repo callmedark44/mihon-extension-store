@@ -21,6 +21,7 @@ import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -266,14 +267,17 @@ abstract class NHentaiNet :
         // First page only: the API ignores per_page here and returns its 120 most
         // popular tags (all 16 languages fit one page). The rest of the tags are
         // reachable by typing in the search box or the tag finder below.
-        val tags = fetchTagPage("tag")
-        // Junk community entries contain '|'; a failed language fetch must not
-        // take the tags down with it.
+        // Each fetch fails soft: a network error must not blank the whole filter
+        // section (Mihon passes null data in that case, see parseFilterData).
+        val tags = runCatching { fetchTagPage("tag") }.getOrDefault(emptyList())
+        // Junk community entries contain '|'.
         val languages = runCatching { fetchTagPage("language") }.getOrDefault(emptyList())
             .filter { '|' !in it.name }
+            .associate { it.name to it.id.toString() }
+            .ifEmpty { DEFAULT_LANGUAGES }
         return FilterDataDto(
             tags = tags.associate { it.name to it.id.toString() },
-            languages = languages.associate { it.name to it.id.toString() },
+            languages = languages,
         ).toJsonElement()
     }
 
@@ -405,14 +409,45 @@ internal fun findTagName(names: List<String>, query: String): String? {
 }
 
 /**
- * Reads cached filter data. Handles the pre-language format (flat name -> id map,
- * tags only) so filter state cached by older versions does not crash the upgrade.
+ * Built-in language list (name -> id, popular order, junk '|' entries excluded).
+ * Mihon caches fetchFilterData output across extension updates, so after an
+ * upgrade the cached data has no languages until it is refetched; this keeps the
+ * Languages section visible in that window (and when the fetch itself fails).
+ */
+internal val DEFAULT_LANGUAGES: Map<String, String> = linkedMapOf(
+    "japanese" to "6346",
+    "translated" to "17249",
+    "chinese" to "29963",
+    "english" to "12227",
+    "textless" to "165194",
+    "ukrainian" to "145695",
+    "textless narrative" to "165826",
+    "hebrew" to "160067",
+    "arabic" to "141693",
+    "sanskrit" to "171739",
+    "khmer" to "163209",
+    "romanian" to "158626",
+    "greek" to "156976",
+    "turkish" to "145530",
+    "czech" to "142066",
+)
+
+/** New format nests maps ({"tags": {...}, "languages": {...}}); the old one is flat. */
+internal fun isNewFilterData(data: JsonElement?): Boolean =
+    (data as? JsonObject)?.values?.any { it is JsonObject } == true
+
+/**
+ * Reads cached filter data in either format. The old flat format must be detected
+ * structurally: parsing it as FilterDataDto "succeeds" leniently (unknown keys
+ * ignored, all fields defaulted) and would silently blank both filter groups.
  */
 internal fun parseFilterData(data: JsonElement?): Pair<Map<String, String>, Map<String, String>> {
-    if (data == null) return emptyMap<String, String>() to emptyMap()
-    return runCatching { data.parseAs<FilterDataDto>().let { it.tags to it.languages } }
-        .getOrElse {
-            runCatching { data.parseAs<Map<String, String>>() to emptyMap<String, String>() }
-                .getOrDefault(emptyMap<String, String>() to emptyMap())
-        }
+    if (data == null) return emptyMap<String, String>() to DEFAULT_LANGUAGES
+    if (isNewFilterData(data)) {
+        val parsed = runCatching { data.parseAs<FilterDataDto>() }.getOrNull()
+        return (parsed?.tags ?: emptyMap()) to
+            (parsed?.languages?.ifEmpty { DEFAULT_LANGUAGES } ?: DEFAULT_LANGUAGES)
+    }
+    val tags = runCatching { data.parseAs<Map<String, String>>() }.getOrDefault(emptyMap())
+    return tags to DEFAULT_LANGUAGES
 }

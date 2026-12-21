@@ -1,6 +1,9 @@
 package eu.kanade.tachiyomi.extension.all.nhentainet
 
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -85,6 +88,21 @@ class NHentaiNetTest {
         assertEquals("sole female", findTagName(names, " sole fem "))
         assertNull(findTagName(names, ""))
         assertNull(findTagName(names, "zzz"))
+    }
+
+    @Test
+    fun isNewFilterDataDetectsCachedFormat() {
+        // Mihon caches filter data across updates: old = flat name -> id strings,
+        // new = nested {"tags": {...}, "languages": {...}} objects.
+        val oldFormat = JsonObject(mapOf("big breasts" to JsonPrimitive("2937")))
+        val newFormat = JsonObject(mapOf("tags" to JsonObject(mapOf("big breasts" to JsonPrimitive("2937")))))
+        assertFalse(isNewFilterData(oldFormat))
+        assertTrue(isNewFilterData(newFormat))
+        assertFalse(isNewFilterData(null))
+        assertFalse(isNewFilterData(JsonObject(emptyMap())))
+        // Built-in fallback must always offer the languages.
+        assertEquals("12227", DEFAULT_LANGUAGES["english"])
+        assertTrue(DEFAULT_LANGUAGES.size > 10)
     }
 
     @Test
