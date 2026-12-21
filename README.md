@@ -17,7 +17,7 @@ https://raw.githubusercontent.com/callmedark44/nhentai-net-mihon/main/index.pb
 
 `index.pb` (gzip'd protobuf, generated from `index.json` — regenerate both
 together when bumping) points Mihon at the signed APK in
-[Releases](https://github.com/callmedark44/nhentai-net-mihon/releases/tag/v1.6.1).
+[Releases](https://github.com/callmedark44/nhentai-net-mihon/releases/tag/v1.6.2).
 The APK was built by GitHub Actions (debug-signed); `signingKey` in the index
 is that APK signer cert's SHA-256 fingerprint, so a future rebuild with a new
 debug key requires updating `signingKey` + the release asset + this index.
