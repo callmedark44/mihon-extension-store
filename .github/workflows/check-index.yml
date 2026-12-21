@@ -1,0 +1,73 @@
+name: Check store index consistency
+
+# index.json, the gzipped index.pb, and build.gradle.kts must agree:
+# Mihon updates users only when the index versionCode grows, and only for
+# the APK/signingKey the index names. This check fails the push when they
+# drift apart (stdlib python only, no Android build).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "index.json"
+      - "index.pb"
+      - "build.gradle.kts"
+      - ".github/workflows/check-index.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout this repo
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Compare index.json, index.pb and build.gradle.kts
+        run: |
+          python3 - <<'PY'
+          import gzip, json, re, sys
+
+          def fail(msg):
+              print(f"::error::{msg}", file=sys.stderr)
+              sys.exit(1)
+
+          index = json.load(open("index.json"))
+          ext = index["extensionList"]["extensions"][0]
+
+          gradle = open("build.gradle.kts").read()
+          m = re.search(r"versionCode\s*=\s*(\d+)", gradle)
+          if not m:
+              fail("no versionCode in build.gradle.kts")
+          lib = ext["extensionLib"].split(".")
+          expected = int(lib[0]) * 100000 + int(lib[1]) * 1000 + int(m.group(1))
+          if expected != int(ext["versionCode"]):
+              fail(f"versionCode mismatch: build.gradle.kts implies {expected}, index.json has {ext['versionCode']}")
+
+          def varint(n):
+              out = bytearray()
+              while True:
+                  b = n & 0x7F
+                  n >>= 7
+                  out.append(b | 0x80 if n else b)
+                  if not n:
+                      return bytes(out)
+
+          payload = gzip.open("index.pb", "rb").read()
+          needles = {
+              "signingKey": index["signingKey"],
+              "apkUrl": ext["resources"]["apkUrl"],
+              "packageName": ext["packageName"],
+              "versionName": ext["versionName"],
+          }
+          for field, value in needles.items():
+              if value.encode() not in payload:
+                  fail(f"index.pb does not contain {field}={value} from index.json (regenerate index.pb)")
+          if varint(expected) not in payload:
+              fail(f"index.pb does not contain versionCode varint for {expected} (regenerate index.pb)")
+
+          print(f"OK: index.json/index.pb/versionCode ({expected}) agree at version {ext['versionName']}")
+          PY

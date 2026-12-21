@@ -10,7 +10,6 @@ import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
-import keiyoushi.network.post
 import keiyoushi.source.KeiSource
 import keiyoushi.source.model.MangasPage
 import keiyoushi.source.model.Page
@@ -21,7 +20,6 @@ import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
-import keiyoushi.utils.toJsonRequestBody
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -80,26 +78,30 @@ abstract class NHentaiNet :
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
-        val sort = SORTS[filters.firstInstanceOrNull<SortFilter>()?.state ?: 0]
+        val sort = sortValue(filters.firstInstanceOrNull<SortFilter>()?.state ?: 0)
 
-        // Typing a gallery ID (or a nhentai.net/g/<id> URL, see getSearchManga) opens it directly.
-        query.trim().toIntOrNull()?.let { id ->
-            return MangasPage(listOf(fetchDetail(id).toSManga()), false)
+        // A gallery ID opens it directly: bare ("707846") or pasted nhentai.net/g/<id> URL.
+        // A nonexistent ID (404) falls through to plain text search instead of an error screen.
+        searchGalleryId(query)?.let { id ->
+            try {
+                return MangasPage(listOf(fetchDetail(id).toSManga()), false)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            }
         }
 
+        // Random ignores the search box, the tags and the sort (see the filter header).
         if (filters.firstInstanceOrNull<RandomFilter>()?.state == true) {
             val id = client.get("$baseUrl/api/v2/galleries/random", Fetch.XHR)
                 .parseAs<RandomGalleryDto>().id
             return MangasPage(listOf(fetchDetail(id).toSManga()), false)
         }
 
-        // A picked tag filter, or a plain query that exactly matches a tag/artist/etc.
-        // (this is what Mihon sends when a genre is tapped), browses by tag id.
-        val tagId = filters.firstInstanceOrNull<GenresFilter>()?.state
-            ?.firstOrNull { it.state }?.tagId?.toIntOrNull()
-            ?: query.takeIf { it.isNotBlank() }?.let { lookupTagId(it) }
+        val checkedTags = filters.firstInstanceOrNull<GenresFilter>()?.state
+            ?.filter { it.state }.orEmpty()
 
-        if (tagId != null) {
+        // Exactly one picked tag browses by tag id (the tagged endpoint takes one id).
+        checkedTags.singleOrNull()?.tagId?.toIntOrNull()?.let { tagId ->
             return paginated(
                 page,
                 "$baseUrl/api/v2/galleries/tagged".toHttpUrl().newBuilder()
@@ -112,40 +114,22 @@ abstract class NHentaiNet :
         }
 
         // Free text, incl. site syntax: tag:"sole female" artist:"..." language:english -tag:"..."
+        // Several picked tags combine with that same syntax (AND semantics on /search).
         // /search rejects empty queries (400 "at least 1 character") — exactly the
-        // filters-only browse Mihon sends — so blank becomes the match-all "*".
+        // filters-only browse Mihon sends — so blank becomes the match-all "*" (searchText).
+        val searchQuery = if (checkedTags.size > 1) {
+            checkedTags.joinToString(" ") { "tag:\"" + it.name.replace("\"", "") + "\"" }
+        } else {
+            searchText(query)
+        }
         return paginated(
             page,
             "$baseUrl/api/v2/search".toHttpUrl().newBuilder()
-                .addQueryParameter("query", query.ifBlank { "*" })
+                .addQueryParameter("query", searchQuery)
                 .addQueryParameter("sort", sort)
                 .addQueryParameter("page", page.toString())
                 .build(),
         )
-    }
-
-    // Hits only; misses re-resolve (cheap) so a transient failure is never cached.
-    private val tagIdCache = android.util.LruCache<String, Int>(64)
-
-    /** Resolves a plain query to a tag id via the autocomplete endpoint, on an exact name/slug match only. */
-    private suspend fun lookupTagId(query: String): Int? {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty() || trimmed.any { it in ":\":" }) return null
-        val cacheKey = trimmed.lowercase()
-        tagIdCache.get(cacheKey)?.let { return it }
-        // Best-effort (same payload the website sends: {"limit":10,"query":"..."}):
-        // a failure here, e.g. rate limiting, must not fail the actual search.
-        val tags = runCatching {
-            client.post(
-                "$baseUrl/api/v2/tags/search",
-                Fetch.XHR,
-                AutocompleteRequestDto(query = trimmed, limit = 10).toJsonRequestBody(),
-            ).parseAs<List<TagDto>>()
-        }.getOrDefault(emptyList())
-        val slug = trimmed.replace(' ', '-')
-        return tags.firstOrNull {
-            it.name.equals(trimmed, ignoreCase = true) || it.slug.equals(slug, ignoreCase = true)
-        }?.id?.also { tagIdCache.put(cacheKey, it) }
     }
 
     private suspend fun paginated(page: Int, url: HttpUrl): MangasPage {
@@ -170,6 +154,9 @@ abstract class NHentaiNet :
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate {
+        if (!fetchDetails && !fetchChapters) {
+            return SMangaUpdate(manga = { manga }, chapters = { chapters })
+        }
         val detail = fetchDetail(manga.galleryId())
         return SMangaUpdate(
             manga = { if (fetchDetails) detail.toSManga() else manga },
@@ -238,18 +225,14 @@ abstract class NHentaiNet :
     private fun SManga.galleryId(): Int =
         url.galleryIdFromUrl()
 
-    private fun String.galleryIdFromUrl(): Int =
-        trim('/').substringAfterLast('/').toIntOrNull()
-            ?: throw IllegalArgumentException("Cannot parse gallery id from: $this")
-
     /* Filters */
 
     override suspend fun fetchFilterData(): JsonElement {
+        // First page only: the API ignores per_page here and returns its 120 most
+        // popular tags. The rest are reachable by typing in the search box.
         val tags = client.get(
             "$baseUrl/api/v2/tags/tag".toHttpUrl().newBuilder()
                 .addQueryParameter("sort", "popular")
-                .addQueryParameter("page", "1")
-                .addQueryParameter("per_page", "100")
                 .build(),
             Fetch.XHR,
         ).parseAs<PaginatedTagsDto>()
@@ -263,6 +246,7 @@ abstract class NHentaiNet :
             buildList {
                 add(Filter.Header("Search syntax: tag:\"sole female\" artist:\"...\" language:english -tag:\"...\""))
                 add(Filter.Header("Paste a gallery ID or nhentai.net/g/<id> URL to open it directly"))
+                add(Filter.Header("Random ignores the search box, the tags and the sort"))
                 add(SortFilter())
                 if (genres.isNotEmpty()) add(GenresFilter(genres))
                 add(RandomFilter())
@@ -303,7 +287,12 @@ abstract class NHentaiNet :
     companion object {
         private const val PREF_API_KEY = "api_key"
         private const val PER_PAGE = 25
-        private const val THUMB_HOST = "https://t1.nhentai.net"
+
+        // Restored filter state can hold a stale index after an update; fall back to "Latest".
+        internal fun sortValue(index: Int): String = SORTS.getOrElse(index) { SORTS.first() }
+
+        // /search rejects blank queries (400) — exactly what a filters-only browse sends.
+        internal fun searchText(query: String): String = query.ifBlank { "*" }
 
         private val SORT_NAMES = arrayOf("Latest", "Popular", "Popular today", "Popular this week", "Popular this month")
 
@@ -311,3 +300,20 @@ abstract class NHentaiNet :
         private val SORTS = listOf("date", "popular", "popular-today", "popular-week", "popular-month")
     }
 }
+
+private val GALLERY_ID_IN_URL = Regex("""(?:^|/)g/(\d+)(?:/|$)""")
+
+/**
+ * Gallery id typed in the search box: a bare positive number, or one inside a pasted
+ * nhentai.net/g/<id> URL. Zero, negatives and non-numbers return null (plain text search).
+ */
+internal fun searchGalleryId(query: String): Int? {
+    val trimmed = query.trim()
+    trimmed.toIntOrNull()?.let { return it.takeIf { id -> id > 0 } }
+    return GALLERY_ID_IN_URL.find(trimmed)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
+}
+
+/** Parses the gallery id out of our own stored urls ("/g/<id>/"). */
+internal fun String.galleryIdFromUrl(): Int =
+    trim('/').substringAfterLast('/').toIntOrNull()
+        ?: throw IllegalArgumentException("Cannot parse gallery id from: $this")

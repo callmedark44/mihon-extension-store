@@ -1,7 +1,7 @@
 {
   "name": "NHentai.net",
   "badgeLabel": "NH",
-  "signingKey": "7a3ff36d3845e5178a2dd6e89be9cd8826ddb56115f6a0ab789f554e39d1d3c1",
+  "signingKey": "50311ad34dc196a80668441636bc1f2f78556818a5e113a16630118fd14aa1c5",
   "contact": {
     "website": "https://github.com/callmedark44/nhentai-net-mihon"
   },
@@ -12,12 +12,12 @@
         "name": "NHentai.net",
         "packageName": "eu.kanade.tachiyomi.extension.all.nhentainet",
         "resources": {
-          "apkUrl": "https://github.com/callmedark44/nhentai-net-mihon/releases/download/v1.6.2/tachiyomi-all.nhentainet-v1.6.2.apk",
+          "apkUrl": "https://github.com/callmedark44/nhentai-net-mihon/releases/download/v1.6.3/tachiyomi-all.nhentainet-v1.6.3.apk",
           "iconUrl": "https://raw.githubusercontent.com/callmedark44/nhentai-net-mihon/main/res/mipmap-xxxhdpi/ic_launcher.png"
         },
         "extensionLib": "1.6",
-        "versionCode": "106002",
-        "versionName": "1.6.2",
+        "versionCode": "106003",
+        "versionName": "1.6.3",
         "contentWarning": "CONTENT_WARNING_NSFW",
         "sources": [
           {

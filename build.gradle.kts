@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "NHentai.net"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.NSFW
 
     source {
@@ -17,4 +17,16 @@ keiyoushi {
     deeplink {
         path("/g/..*")
     }
+}
+
+// Unit tests live in test/ (not src/test): ./gradlew :src:all:nhentainet:testDebugUnitTest
+android {
+    sourceSets.named("test") {
+        kotlin.directories.add("test")
+    }
+}
+
+// The @Source processor only applies to the main source set.
+tasks.matching { it.name.startsWith("ksp") && it.name.contains("UnitTest") }.configureEach {
+    enabled = false
 }

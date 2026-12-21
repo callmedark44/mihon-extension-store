@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - "src/**"
+      - "test/**"
       - "res/**"
       - "build.gradle.kts"
       - ".github/workflows/build.yml"
@@ -25,22 +26,44 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout this repo (the extension)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      # Pinned to a full commit SHA: upstream main moving must not break or
+      # change this build unnoticed. Bump deliberately, one commit at a time.
       - name: Checkout keiyoushi/extensions-source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: keiyoushi/extensions-source
+          ref: 57de8bdc4ee2cd81717751d6c7cc4b9fa19045e0
           path: upstream
 
       - name: Copy extension into src/all/nhentainet
         run: |
           mkdir -p upstream/src/all/nhentainet
-          cp -r build.gradle.kts src res upstream/src/all/nhentainet/
+          cp -r build.gradle.kts src res test upstream/src/all/nhentainet/
           ls -R upstream/src/all/nhentainet | head -n 30
 
+      # One stable signing key for every build. The default debug key is new on
+      # every runner, so each release would change signingKey in the index and
+      # existing installs could not update over the old APK. The secret holds a
+      # debug-style keystore (alias/passwords android/androiddebugkey) installed
+      # as ~/.android/debug.keystore, so the APK and the extension jar are both
+      # signed with the same stable cert. Without it the build still works but
+      # falls back to the per-run debug key. See README "Signing".
+      - name: Install stable signing key (when configured)
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "${SIGNING_KEYSTORE_B64:-}" ]; then
+            mkdir -p "$HOME/.android"
+            printf '%s' "$SIGNING_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+            echo "Stable signing key installed."
+          else
+            echo "::warning::No SIGNING_KEYSTORE_B64 secret set; this build uses a fresh debug key (signingKey will change every release)."
+          fi
+
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "17"
@@ -49,21 +72,13 @@ jobs:
       - name: Build extension APK (this module only)
         working-directory: upstream
         run: |
-          # Upstream CI enforces spotless formatting; apply it in-runner.
-          # Try the conventional project path first; fall back to whatever
-          # `./gradlew projects` lists, so a rename never needs a re-push.
-          build() {
-            ./gradlew "$1:spotlessApply" --console=plain || true
-            ./gradlew "$1:assembleDebug" --stacktrace
-          }
-          if ! build :src:all:nhentainet; then
-            proj=$(./gradlew projects --console=plain 2>/dev/null | grep -i nhentainet | grep -oE "Project ':[^']+'" | head -n1 | sed "s/Project '//;s/'//")
-            echo "Falling back to project: $proj"
-            build "$proj"
-          fi
+          # Project path is fixed by the copy step above; no fallback needed.
+          ./gradlew :src:all:nhentainet:spotlessApply --console=plain
+          ./gradlew :src:all:nhentainet:testDebugUnitTest --console=plain
+          ./gradlew :src:all:nhentainet:assembleDebug --stacktrace
 
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nhentai-net-mihon-apk
           path: upstream/src/all/nhentainet/build/outputs/apk/**/debug/*.apk
