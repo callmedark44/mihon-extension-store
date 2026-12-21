@@ -51,6 +51,43 @@ class NHentaiNetTest {
     }
 
     @Test
+    fun buildSearchQueryCombinesLanguageTagsAndText() {
+        assertEquals("*", buildSearchQuery("", emptyList(), emptyList()))
+        assertEquals("abc", buildSearchQuery(" abc ", emptyList(), emptyList()))
+        assertEquals(
+            "language:\"english\"",
+            buildSearchQuery("", listOf("english"), emptyList()),
+        )
+        assertEquals(
+            "language:\"english\" pokemon",
+            buildSearchQuery("pokemon", listOf("english"), emptyList()),
+        )
+        assertEquals(
+            "language:\"english\" tag:\"sole female\"",
+            buildSearchQuery("", listOf("english"), listOf("sole female")),
+        )
+        assertEquals(
+            "tag:\"a\" tag:\"b\"",
+            buildSearchQuery("", emptyList(), listOf("a", "b")),
+        )
+        assertEquals(
+            "tag:\"a\" tag:\"b\" x",
+            buildSearchQuery("x", emptyList(), listOf("a", "b")),
+        )
+        // Single tag without a language is handled by the tagged endpoint, not here.
+        assertEquals("abc", buildSearchQuery("abc", emptyList(), listOf("sole female")))
+    }
+
+    @Test
+    fun findTagNameMatchesExactThenFragment() {
+        val names = listOf("big breasts", "sole female", "sole male")
+        assertEquals("sole female", findTagName(names, "SOLE FEMALE"))
+        assertEquals("sole female", findTagName(names, " sole fem "))
+        assertNull(findTagName(names, ""))
+        assertNull(findTagName(names, "zzz"))
+    }
+
+    @Test
     fun searchTextTurnsBlankIntoMatchAll() {
         // /search rejects blank queries with 400; filters-only browse sends "".
         assertEquals("*", NHentaiNet.searchText(""))

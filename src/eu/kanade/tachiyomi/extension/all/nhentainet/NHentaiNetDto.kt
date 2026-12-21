@@ -67,6 +67,13 @@ data class PaginatedTagsDto(
     val result: List<TagDto> = emptyList(),
 )
 
+/** Cached filter data (fetchFilterData -> getFilterList): tag/language name -> tag id. */
+@Serializable
+data class FilterDataDto(
+    val tags: Map<String, String> = emptyMap(),
+    val languages: Map<String, String> = emptyMap(),
+)
+
 /** GET /api/v2/galleries/random */
 @Serializable
 data class RandomGalleryDto(val id: Int)

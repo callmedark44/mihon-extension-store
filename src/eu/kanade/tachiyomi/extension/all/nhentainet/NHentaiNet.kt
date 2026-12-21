@@ -97,15 +97,33 @@ abstract class NHentaiNet :
             return MangasPage(listOf(fetchDetail(id).toSManga()), false)
         }
 
-        val checkedTags = filters.firstInstanceOrNull<GenresFilter>()?.state
+        val allTags = filters.firstInstanceOrNull<GenresFilter>()?.state.orEmpty()
+        val checkedTags = allTags.filter { it.state }
+        val checkedLanguages = filters.firstInstanceOrNull<LanguagesFilter>()?.state
             ?.filter { it.state }.orEmpty()
 
-        // Exactly one picked tag browses by tag id (the tagged endpoint takes one id).
-        checkedTags.singleOrNull()?.tagId?.toIntOrNull()?.let { tagId ->
+        // Tag finder box: typed name/fragment resolves to the first matching tag
+        // in the list (exact match first, then first containing the fragment).
+        val searchedTag = findTagName(
+            allTags.map { it.name },
+            filters.firstInstanceOrNull<TagSearchFilter>()?.state.orEmpty(),
+        )?.let { name -> allTags.firstOrNull { it.name == name } }
+        val effectiveTags = (checkedTags + listOfNotNull(searchedTag)).distinctBy { it.tagId }
+        val languageNames = checkedLanguages.map { it.name }
+
+        // Pure single-axis browse by tag id: exactly one tag and no language, or
+        // exactly one language and no tags/text (the tagged endpoint takes one id).
+        val taggedId = when {
+            checkedLanguages.isEmpty() -> effectiveTags.singleOrNull()?.tagId?.toIntOrNull()
+            checkedLanguages.size == 1 && effectiveTags.isEmpty() && query.isBlank() ->
+                checkedLanguages.single().languageId.toIntOrNull()
+            else -> null
+        }
+        if (taggedId != null) {
             return paginated(
                 page,
                 "$baseUrl/api/v2/galleries/tagged".toHttpUrl().newBuilder()
-                    .addQueryParameter("tag_id", tagId.toString())
+                    .addQueryParameter("tag_id", taggedId.toString())
                     .addQueryParameter("sort", sort)
                     .addQueryParameter("page", page.toString())
                     .addQueryParameter("per_page", PER_PAGE.toString())
@@ -113,23 +131,40 @@ abstract class NHentaiNet :
             )
         }
 
-        // Free text, incl. site syntax: tag:"sole female" artist:"..." language:english -tag:"..."
-        // Several picked tags combine with that same syntax (AND semantics on /search).
-        // /search rejects empty queries (400 "at least 1 character") — exactly the
-        // filters-only browse Mihon sends — so blank becomes the match-all "*" (searchText).
-        val searchQuery = if (checkedTags.size > 1) {
-            checkedTags.joinToString(" ") { "tag:\"" + it.name.replace("\"", "") + "\"" }
-        } else {
-            searchText(query)
+        // Several languages: the API has no usable OR, so fetch each language's
+        // results for the same text/tags and merge them (union).
+        if (checkedLanguages.size > 1) {
+            return mergedLanguageSearch(page, query, languageNames, effectiveTags.map { it.name }, sort)
         }
-        return paginated(
-            page,
-            "$baseUrl/api/v2/search".toHttpUrl().newBuilder()
-                .addQueryParameter("query", searchQuery)
-                .addQueryParameter("sort", sort)
-                .addQueryParameter("page", page.toString())
-                .build(),
-        )
+
+        // Free text, incl. site syntax: tag:"sole female" artist:"..." language:english -tag:"..."
+        // One picked language and several tags combine with that syntax (AND on /search);
+        // /search rejects blank queries, so blank becomes "*" (see buildSearchQuery).
+        return paginated(page, searchUrl(buildSearchQuery(query, languageNames, effectiveTags.map { it.name }), sort, page))
+    }
+
+    private fun searchUrl(searchQuery: String, sort: String, page: Int): HttpUrl =
+        "$baseUrl/api/v2/search".toHttpUrl().newBuilder()
+            .addQueryParameter("query", searchQuery)
+            .addQueryParameter("sort", sort)
+            .addQueryParameter("page", page.toString())
+            .build()
+
+    private suspend fun mergedLanguageSearch(
+        page: Int,
+        query: String,
+        languages: List<String>,
+        tagNames: List<String>,
+        sort: String,
+    ): MangasPage {
+        val pages = languages.map { language ->
+            client.get(searchUrl(buildSearchQuery(query, listOf(language), tagNames), sort, page), Fetch.XHR)
+                .parseAs<PaginatedGalleriesDto>()
+        }
+        // Ids grow with upload time, so id-descending approximates the API's date order.
+        val merged = pages.flatMap { it.result }.distinctBy { it.id }
+            .let { if (sort == "date") it.sortedByDescending { item -> item.id } else it }
+        return MangasPage(merged.map { it.toSManga() }, pages.any { page < it.num_pages })
     }
 
     private suspend fun paginated(page: Int, url: HttpUrl): MangasPage {
@@ -229,25 +264,37 @@ abstract class NHentaiNet :
 
     override suspend fun fetchFilterData(): JsonElement {
         // First page only: the API ignores per_page here and returns its 120 most
-        // popular tags. The rest are reachable by typing in the search box.
-        val tags = client.get(
-            "$baseUrl/api/v2/tags/tag".toHttpUrl().newBuilder()
+        // popular tags (all 16 languages fit one page). The rest of the tags are
+        // reachable by typing in the search box or the tag finder below.
+        val tags = fetchTagPage("tag")
+        // Junk community entries contain '|'; a failed language fetch must not
+        // take the tags down with it.
+        val languages = runCatching { fetchTagPage("language") }.getOrDefault(emptyList())
+            .filter { '|' !in it.name }
+        return FilterDataDto(
+            tags = tags.associate { it.name to it.id.toString() },
+            languages = languages.associate { it.name to it.id.toString() },
+        ).toJsonElement()
+    }
+
+    private suspend fun fetchTagPage(type: String): List<TagDto> =
+        client.get(
+            "$baseUrl/api/v2/tags/$type".toHttpUrl().newBuilder()
                 .addQueryParameter("sort", "popular")
                 .build(),
             Fetch.XHR,
-        ).parseAs<PaginatedTagsDto>()
-        // name -> tag id, used by the tag-browsing search above
-        return tags.result.associate { it.name to it.id.toString() }.toJsonElement()
-    }
+        ).parseAs<PaginatedTagsDto>().result
 
     override fun getFilterList(data: JsonElement?): FilterList {
-        val genres = data?.parseAs<Map<String, String>>().orEmpty()
+        val (genres, languages) = parseFilterData(data)
         return FilterList(
             buildList {
                 add(Filter.Header("Search syntax: tag:\"sole female\" artist:\"...\" language:english -tag:\"...\""))
                 add(Filter.Header("Paste a gallery ID or nhentai.net/g/<id> URL to open it directly"))
                 add(Filter.Header("Random ignores the search box, the tags and the sort"))
                 add(SortFilter())
+                if (languages.isNotEmpty()) add(LanguagesFilter(languages))
+                add(TagSearchFilter())
                 if (genres.isNotEmpty()) add(GenresFilter(genres))
                 add(RandomFilter())
             },
@@ -262,6 +309,17 @@ abstract class NHentaiNet :
         Filter.Group<GenreFilter>("Tags", genres.map { (name, id) -> GenreFilter(name, id) })
 
     private class RandomFilter : Filter.CheckBox("Random gallery")
+
+    private class LanguageFilter(name: String, val languageId: String) : Filter.CheckBox(name)
+
+    // Multi-select: tick one or several languages. One language restricts the
+    // search to it; several show the union (merged per language, see caller).
+    private class LanguagesFilter(languages: Map<String, String>) :
+        Filter.Group<LanguageFilter>("Languages", languages.map { (name, id) -> LanguageFilter(name, id) })
+
+    // Mihon filter groups have no built-in search box; this text field is the
+    // finder: type part of a tag name, tap Search, first match gets applied.
+    private class TagSearchFilter : Filter.Text("Find tag by name (type, then Search)")
 
     /* Preferences */
 
@@ -317,3 +375,44 @@ internal fun searchGalleryId(query: String): Int? {
 internal fun String.galleryIdFromUrl(): Int =
     trim('/').substringAfterLast('/').toIntOrNull()
         ?: throw IllegalArgumentException("Cannot parse gallery id from: $this")
+
+/**
+ * Builds the /search query from the text box, the picked language(s) and tags.
+ * Languages and tags combine with site syntax (AND). Callers pass at most one
+ * language here: several languages are merged per language by the caller, since
+ * the API has no usable OR. A single tag with no language never reaches here
+ * (the caller uses /galleries/tagged for it).
+ * Blank everything becomes "*" because /search rejects empty queries (400).
+ */
+internal fun buildSearchQuery(text: String, languages: List<String>, tagNames: List<String>): String {
+    val parts = mutableListOf<String>()
+    parts += languages.map { "language:\"" + it.replace("\"", "") + "\"" }
+    if (tagNames.size > 1 || (tagNames.size == 1 && languages.isNotEmpty())) {
+        parts += tagNames.map { "tag:\"" + it.replace("\"", "") + "\"" }
+    }
+    if (text.isNotBlank()) {
+        parts += text.trim()
+    }
+    return parts.joinToString(" ").ifBlank { NHentaiNet.searchText(text) }
+}
+
+/** Tag finder: exact name match (ignore case) first, else first name containing the text. */
+internal fun findTagName(names: List<String>, query: String): String? {
+    val trimmed = query.trim()
+    if (trimmed.isEmpty()) return null
+    return names.firstOrNull { it.equals(trimmed, ignoreCase = true) }
+        ?: names.firstOrNull { it.contains(trimmed, ignoreCase = true) }
+}
+
+/**
+ * Reads cached filter data. Handles the pre-language format (flat name -> id map,
+ * tags only) so filter state cached by older versions does not crash the upgrade.
+ */
+internal fun parseFilterData(data: JsonElement?): Pair<Map<String, String>, Map<String, String>> {
+    if (data == null) return emptyMap<String, String>() to emptyMap()
+    return runCatching { data.parseAs<FilterDataDto>().let { it.tags to it.languages } }
+        .getOrElse {
+            runCatching { data.parseAs<Map<String, String>>() to emptyMap<String, String>() }
+                .getOrDefault(emptyMap<String, String>() to emptyMap())
+        }
+}

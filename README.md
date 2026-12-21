@@ -17,7 +17,7 @@ https://raw.githubusercontent.com/callmedark44/nhentai-net-mihon/main/index.pb
 
 `index.pb` (gzip'd protobuf, generated from `index.json` — regenerate both
 together when bumping) points Mihon at the signed APK in
-[Releases](https://github.com/callmedark44/nhentai-net-mihon/releases/tag/v1.6.3).
+[Releases](https://github.com/callmedark44/nhentai-net-mihon/releases/tag/v1.6.4).
 `signingKey` in the index is the signer cert's SHA-256 fingerprint; it must
 stay the same for every release or existing installs cannot update.
 
@@ -75,6 +75,7 @@ cp -r . src/all/nhentainet   # this repo's contents
 | Search | `GET /api/v2/search?query&sort&page` — accepts site syntax `tag:"sole female" artist:"..." language:english -tag:"..."` |
 | Tag browsing | `GET /api/v2/galleries/tagged?tag_id&sort&page` (one picked tag; several picked tags combine via `/search` site syntax) |
 | Top tags (filter list) | `GET /api/v2/tags/tag?sort=popular` — first page only (API ignores `per_page`, returns 120) |
+| Languages (filter list) | `GET /api/v2/tags/language?sort=popular` — all 16; tick one language to restrict to it, tick several for the union (merged client-side, the API has no OR) |
 | Details + pages | `GET /api/v2/galleries/{id}` → `pages[].path` on `i.nhentai.net` |
 | Related | `GET /api/v2/galleries/{id}/related` |
 | Random | `GET /api/v2/galleries/random` |
