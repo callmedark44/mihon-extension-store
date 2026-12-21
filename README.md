@@ -7,6 +7,21 @@ scraping — the same API `nhentai_downloader.py` uses.
 Layout matches `keiyoushi/extensions-source` (`src/all/nhentainet/`), so it can
 be dropped into a fork of that repo, or built via GitHub Actions here.
 
+## Add as a Mihon extension store
+
+In Mihon: Settings → Browse → Extension stores → add this URL:
+
+```
+https://raw.githubusercontent.com/callmedark44/nhentai-net-mihon/main/index.pb
+```
+
+`index.pb` (gzip'd protobuf, generated from `index.json` — regenerate both
+together when bumping) points Mihon at the signed APK in
+[Releases](https://github.com/callmedark44/nhentai-net-mihon/releases/tag/v1.6.1).
+The APK was built by GitHub Actions (debug-signed); `signingKey` in the index
+is that APK signer cert's SHA-256 fingerprint, so a future rebuild with a new
+debug key requires updating `signingKey` + the release asset + this index.
+
 ## Build (GitHub Actions, no local Android SDK needed)
 
 Push to `main` (or run the workflow manually) — Actions copies this folder
