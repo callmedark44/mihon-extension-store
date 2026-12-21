@@ -49,12 +49,17 @@ jobs:
       - name: Build extension APK (this module only)
         working-directory: upstream
         run: |
+          # Upstream CI enforces spotless formatting; apply it in-runner.
           # Try the conventional project path first; fall back to whatever
           # `./gradlew projects` lists, so a rename never needs a re-push.
-          if ! ./gradlew :src:all:nhentainet:assembleDebug --stacktrace; then
-          proj=$(./gradlew projects --console=plain 2>/dev/null | grep -i nhentainet | grep -oE "Project ':[^']+'" | head -n1 | sed "s/Project '//;s/'//")
+          build() {
+            ./gradlew "$1:spotlessApply" --console=plain || true
+            ./gradlew "$1:assembleDebug" --stacktrace
+          }
+          if ! build :src:all:nhentainet; then
+            proj=$(./gradlew projects --console=plain 2>/dev/null | grep -i nhentainet | grep -oE "Project ':[^']+'" | head -n1 | sed "s/Project '//;s/'//")
             echo "Falling back to project: $proj"
-            ./gradlew "${proj}:assembleDebug" --stacktrace
+            build "$proj"
           fi
 
       - name: Upload APK
