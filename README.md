@@ -27,39 +27,44 @@ https://raw.githubusercontent.com/callmedark44/mihon-extension-store/main/index.
 
 `index.pb` (gzip'd protobuf, generated from `index.json` — regenerate both
 together when bumping) points Mihon at the signed APK in
-[Releases](https://github.com/callmedark44/mihon-extension-store/releases/tag/v1.6.6).
+[Releases](https://github.com/callmedark44/mihon-extension-store/releases/tag/v1.6.7).
 `signingKey` in the index is the signer cert's SHA-256 fingerprint; it must
 stay the same for every release or existing installs cannot update.
 
-### Signing (one stable key)
+### Signing (one stable release key)
 
-GitHub Actions' default debug key is new on every runner, which would change
-`signingKey` each release. Instead the build installs one stable debug-style
-keystore from the `SIGNING_KEYSTORE_B64` repo secret (base64 of the keystore;
-already set for this repo). Its fingerprint is `signingKey` in the index.
-To rotate it: generate a new debug-style keystore anywhere private (standard
-debug passwords/alias, so the build's debug signing uses it as-is), back it
-up outside this repo, replace the secret, rebuild, then update `signingKey`
-and regenerate `index.json`/`index.pb`:
+Both extensions are signed with one shared release key (the store index has a
+single `signingKey` for all of them) and built with `assembleRelease`. A debug
+cert would make Play Protect flag installs as unsigned/unsafe. The workflows
+install the keystore from the repo secrets (`SIGNING_KEYSTORE_B64`,
+`KEY_STORE_PASSWORD`, `KEY_PASSWORD`, `SIGNING_ALIAS`) as
+`upstream/signingkey.jks`; the upstream plugin then signs the APK and the
+extension jar with it. Its fingerprint is `signingKey` in the index.
+To rotate it: generate a new release keystore anywhere private, back it up
+outside this repo, replace the four secrets, rebuild both extensions, then
+update `signingKey` and regenerate `index.json`/`index.pb` (users must
+reinstall once — a new signer cannot update over the old one):
 
 ```bash
-keytool -genkeypair -keystore debug.keystore -storetype JKS \
-  -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 36500 \
-  -storepass android -keypass android -dname 'CN=Android Debug,O=Android,C=US'
-keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android  # SHA-256 = signingKey
-base64 -w0 debug.keystore   # -> SIGNING_KEYSTORE_B64 secret
+keytool -genkeypair -keystore signingkey.p12 -storetype PKCS12 \
+  -alias nhentainet -keyalg RSA -keysize 2048 -validity 10000 \
+  -storepass '<strong-password>' -keypass '<strong-password>' \
+  -dname 'CN=Your Name, O=Your Name, C=US'
+keytool -list -v -keystore signingkey.p12 -alias nhentainet -storepass '<strong-password>'  # SHA-256 = signingKey
+base64 -w0 signingkey.p12   # -> SIGNING_KEYSTORE_B64 secret
 ```
 
-Keep the keystore file itself out of this public repo. Without the secret the
-build still works but warns and falls back to the per-run debug key (and that
-release's fingerprint must be put in `signingKey` by hand).
+Keep the keystore file and its passwords out of this public repo (secrets +
+an offline backup only). Without the secrets the builds still work but warn
+and fall back to a per-run debug key (and that release's fingerprint must be
+put in `signingKey` by hand).
 
 ## Build (GitHub Actions, no local Android SDK needed)
 
 Push to `main` (or run the workflow manually) — Actions copies this folder
 into a pinned `keiyoushi/extensions-source` checkout, runs the unit tests
 (`:src:all:nhentainet:testDebugUnitTest`, sources in `test/`), builds only
-`:src:all:nhentainet:assembleDebug`, and uploads the APK as the
+`:src:all:nhentainet:assembleRelease`, and uploads the APK as the
 `nhentai-net-mihon-apk` artifact. Download it from the run page and sideload,
 or open Mihon → Extensions → ⋮ → "Install from file" equivalents per your fork.
 A separate workflow (`check-index.yml`) fails any push where `index.json`,

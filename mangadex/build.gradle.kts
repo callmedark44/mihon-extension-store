@@ -11,7 +11,7 @@ keiyoushi {
     // one triggers the other. Source ids derive from name+lang, so they
     // stay identical to upstream's.
     pkgName = "all.mangadexfix"
-    versionCode = 10
+    versionCode = 11
     contentWarning = ContentWarning.MIXED
 
     listOf(

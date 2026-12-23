@@ -454,8 +454,10 @@ internal fun parseFilterData(data: JsonElement?): Pair<Map<String, String>, Map<
     if (data == null) return emptyMap<String, String>() to DEFAULT_LANGUAGES
     if (isNewFilterData(data)) {
         val parsed = runCatching { data.parseAs<FilterDataDto>() }.getOrNull()
-        return (parsed?.tags ?: emptyMap()) to
-            (parsed?.languages?.ifEmpty { DEFAULT_LANGUAGES } ?: DEFAULT_LANGUAGES)
+        // Capitalise here, not only in fetchFilterData: Mihon may serve cache
+        // fetched by an older build whose language names are still lowercase.
+        val languages = parsed?.languages?.ifEmpty { DEFAULT_LANGUAGES } ?: DEFAULT_LANGUAGES
+        return (parsed?.tags ?: emptyMap()) to languages.mapKeys { it.key.capitalized() }
     }
     val tags = runCatching { data.parseAs<Map<String, String>>() }.getOrDefault(emptyMap())
     return tags to DEFAULT_LANGUAGES

@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "NHentai.net"
-    versionCode = 6
+    versionCode = 7
     contentWarning = ContentWarning.NSFW
 
     source {

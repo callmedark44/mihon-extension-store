@@ -43,20 +43,18 @@ jobs:
           cp -r build.gradle.kts src res test upstream/src/all/nhentainet/
           ls -R upstream/src/all/nhentainet | head -n 30
 
-      # One stable signing key for every build. The default debug key is new on
-      # every runner, so each release would change signingKey in the index and
-      # existing installs could not update over the old APK. The secret holds a
-      # debug-style keystore (alias/passwords android/androiddebugkey) installed
-      # as ~/.android/debug.keystore, so the APK and the extension jar are both
-      # signed with the same stable cert. Without it the build still works but
-      # falls back to the per-run debug key. See README "Signing".
+      # One stable RELEASE signing key for every build (shared with the MangaDex
+      # build, so the store's single signingKey covers both extensions). A debug
+      # cert makes Play Protect flag installs as unsigned/unsafe; a release cert
+      # does not. The upstream plugin uses upstream/signingkey.jks + the
+      # KEY_STORE_PASSWORD/ALIAS/KEY_PASSWORD env vars when present, and falls
+      # back to a per-run debug key otherwise. See README "Signing".
       - name: Install stable signing key (when configured)
         env:
           SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
         run: |
           if [ -n "${SIGNING_KEYSTORE_B64:-}" ]; then
-            mkdir -p "$HOME/.android"
-            printf '%s' "$SIGNING_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+            printf '%s' "$SIGNING_KEYSTORE_B64" | base64 -d > upstream/signingkey.jks
             echo "Stable signing key installed."
           else
             echo "::warning::No SIGNING_KEYSTORE_B64 secret set; this build uses a fresh debug key (signingKey will change every release)."
@@ -71,15 +69,20 @@ jobs:
 
       - name: Build extension APK (this module only)
         working-directory: upstream
+        env:
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.SIGNING_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           # Project path is fixed by the copy step above; no fallback needed.
+          # Release (not debug) build so the APK carries the release signature.
           ./gradlew :src:all:nhentainet:spotlessApply --console=plain
           ./gradlew :src:all:nhentainet:testDebugUnitTest --console=plain
-          ./gradlew :src:all:nhentainet:assembleDebug --stacktrace
+          ./gradlew :src:all:nhentainet:assembleRelease --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nhentai-net-mihon-apk
-          path: upstream/src/all/nhentainet/build/outputs/apk/**/debug/*.apk
+          path: upstream/src/all/nhentainet/build/outputs/apk/**/release/*.apk
           if-no-files-found: error

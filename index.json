@@ -1,7 +1,7 @@
 {
   "name": "Mihon Extension Store",
   "badgeLabel": "ME",
-  "signingKey": "50311ad34dc196a80668441636bc1f2f78556818a5e113a16630118fd14aa1c5",
+  "signingKey": "349a8cc13f7741447d0c7005f8a585ba04007979d19537185c234d7bde39e396",
   "contact": {
     "website": "https://github.com/callmedark44/mihon-extension-store"
   },
@@ -12,12 +12,12 @@
         "name": "NHentai.net",
         "packageName": "eu.kanade.tachiyomi.extension.all.nhentainet",
         "resources": {
-          "apkUrl": "https://github.com/callmedark44/nhentai-net-mihon/releases/download/v1.6.6/tachiyomi-all.nhentainet-v1.6.6.apk",
+          "apkUrl": "https://github.com/callmedark44/nhentai-net-mihon/releases/download/v1.6.7/tachiyomi-all.nhentainet-v1.6.7.apk",
           "iconUrl": "https://raw.githubusercontent.com/callmedark44/nhentai-net-mihon/main/res/mipmap-xxxhdpi/ic_launcher.png"
         },
         "extensionLib": "1.6",
-        "versionCode": "106006",
-        "versionName": "1.6.6",
+        "versionCode": "106007",
+        "versionName": "1.6.7",
         "contentWarning": "CONTENT_WARNING_NSFW",
         "sources": [
           {
@@ -32,12 +32,12 @@
         "name": "MangaDex",
         "packageName": "eu.kanade.tachiyomi.extension.all.mangadexfix",
         "resources": {
-          "apkUrl": "https://github.com/callmedark44/mihon-extension-store/releases/download/mangadex-v1.6.10/tachiyomi-all.mangadexfix-v1.6.10.apk",
+          "apkUrl": "https://github.com/callmedark44/mihon-extension-store/releases/download/mangadex-v1.6.11/tachiyomi-all.mangadexfix-v1.6.11.apk",
           "iconUrl": "https://raw.githubusercontent.com/callmedark44/mihon-extension-store/main/mangadex/res/mipmap-xxxhdpi/ic_launcher.png"
         },
         "extensionLib": "1.6",
-        "versionCode": "106010",
-        "versionName": "1.6.10",
+        "versionCode": "106011",
+        "versionName": "1.6.11",
         "contentWarning": "CONTENT_WARNING_MIXED",
         "sources": [
           {

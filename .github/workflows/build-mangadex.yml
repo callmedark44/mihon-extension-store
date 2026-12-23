@@ -41,15 +41,15 @@ jobs:
           cp -r mangadex/build.gradle.kts mangadex/proguard-rules.pro mangadex/src mangadex/assets mangadex/res upstream/src/all/mangadex/
           ls -R upstream/src/all/mangadex | head -n 30
 
-      # Same stable signing key as the NHentai.net build (see build.yml), so
-      # the signingKey for this extension stays the same across releases.
+      # Same stable RELEASE signing key as the NHentai.net build (see build.yml),
+      # so the store's single signingKey covers both extensions and Play Protect
+      # does not flag installs as unsigned/debug-signed.
       - name: Install stable signing key (when configured)
         env:
           SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
         run: |
           if [ -n "${SIGNING_KEYSTORE_B64:-}" ]; then
-            mkdir -p "$HOME/.android"
-            printf '%s' "$SIGNING_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+            printf '%s' "$SIGNING_KEYSTORE_B64" | base64 -d > upstream/signingkey.jks
             echo "Stable signing key installed."
           else
             echo "::warning::No SIGNING_KEYSTORE_B64 secret set; this build uses a fresh debug key (signingKey will change every release)."
@@ -64,13 +64,18 @@ jobs:
 
       - name: Build extension APK (this module only)
         working-directory: upstream
+        env:
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.SIGNING_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          # Release (not debug) build so the APK carries the release signature.
           ./gradlew :src:all:mangadex:spotlessApply --console=plain
-          ./gradlew :src:all:mangadex:assembleDebug --stacktrace
+          ./gradlew :src:all:mangadex:assembleRelease --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mangadex-apk
-          path: upstream/src/all/mangadex/build/outputs/apk/**/debug/*.apk
+          path: upstream/src/all/mangadex/build/outputs/apk/**/release/*.apk
           if-no-files-found: error
