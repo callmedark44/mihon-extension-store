@@ -1,4 +1,11 @@
-# NHentai.net (Mihon extension)
+# Mihon extension store
+
+Extensions in this store: **NHentai.net** (below) and a locally patched
+**MangaDex** build in `mangadex/` (external MANGA Plus chapters shown
+instead of "no chapters"; built by `build-mangadex.yml`, not yet in the
+store index).
+
+## NHentai.net (Mihon extension)
 
 Mihon/Tachiyomi source for **https://nhentai.net**, built on the site's public
 JSON API (`/api/v2`, see https://nhentai.net/api/v2/docs) instead of HTML
@@ -12,12 +19,12 @@ be dropped into a fork of that repo, or built via GitHub Actions here.
 In Mihon: Settings → Browse → Extension stores → add this URL:
 
 ```
-https://raw.githubusercontent.com/callmedark44/nhentai-net-mihon/main/index.pb
+https://raw.githubusercontent.com/callmedark44/mihon-extension-store/main/index.pb
 ```
 
 `index.pb` (gzip'd protobuf, generated from `index.json` — regenerate both
 together when bumping) points Mihon at the signed APK in
-[Releases](https://github.com/callmedark44/nhentai-net-mihon/releases/tag/v1.6.5).
+[Releases](https://github.com/callmedark44/mihon-extension-store/releases/tag/v1.6.5).
 `signingKey` in the index is the signer cert's SHA-256 fingerprint; it must
 stay the same for every release or existing installs cannot update.
 
