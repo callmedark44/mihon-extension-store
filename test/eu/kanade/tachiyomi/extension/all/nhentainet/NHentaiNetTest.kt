@@ -100,9 +100,29 @@ class NHentaiNetTest {
         assertTrue(isNewFilterData(newFormat))
         assertFalse(isNewFilterData(null))
         assertFalse(isNewFilterData(JsonObject(emptyMap())))
-        // Built-in fallback must always offer the languages.
-        assertEquals("12227", DEFAULT_LANGUAGES["english"])
+        // Built-in fallback must always offer the languages, capitalised for display.
+        assertEquals("12227", DEFAULT_LANGUAGES["English"])
         assertTrue(DEFAULT_LANGUAGES.size > 10)
+    }
+
+    @Test
+    fun capitalizedOnlyTouchesFirstLetter() {
+        assertEquals("English", "english".capitalized())
+        assertEquals("Textless narrative", "textless narrative".capitalized())
+        assertEquals("Japanese", "Japanese".capitalized())
+        assertEquals("", "".capitalized())
+    }
+
+    @Test
+    fun languageFlagsPrefixTitles() {
+        assertEquals("🇯🇵", languageFlags(listOf("japanese", "translated")))
+        assertEquals("🇯🇵🇬🇧", languageFlags(listOf("Japanese", "english", "japanese")))
+        assertEquals("", languageFlags(listOf("translated", "textless")))
+        assertEquals("🇬🇧", languageFlagsById(listOf(2937, 12227)))
+        assertEquals("", languageFlagsById(listOf(2937)))
+        assertEquals("Some title", withLanguageFlags("Some title", ""))
+        assertEquals("🇨🇳 Some title", withLanguageFlags("Some title", "🇨🇳"))
+        assertEquals("🇯🇵 Some title", withLanguageFlags("Some title", languageFlags(listOf("japanese"))))
     }
 
     @Test

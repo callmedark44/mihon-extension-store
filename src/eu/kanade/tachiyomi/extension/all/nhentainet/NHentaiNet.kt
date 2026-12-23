@@ -110,7 +110,7 @@ abstract class NHentaiNet :
             filters.firstInstanceOrNull<TagSearchFilter>()?.state.orEmpty(),
         )?.let { name -> allTags.firstOrNull { it.name == name } }
         val effectiveTags = (checkedTags + listOfNotNull(searchedTag)).distinctBy { it.tagId }
-        val languageNames = checkedLanguages.map { it.name }
+        val languageNames = checkedLanguages.map { it.searchName }
 
         // Pure single-axis browse by tag id: exactly one tag and no language, or
         // exactly one language and no tags/text (the tagged endpoint takes one id).
@@ -216,9 +216,11 @@ abstract class NHentaiNet :
 
     private fun GalleryDetailDto.toSManga(): SManga {
         val artists = tags.filter { it.type == "artist" }.joinToString { it.name }
+        val baseTitle = title.english.ifBlank { title.pretty }.ifBlank { "#$id" }
+        val flags = languageFlags(tags.filter { it.type == "language" }.map { it.name })
         return SManga(
             url = "/g/$id/",
-            title = title.english.ifBlank { title.pretty }.ifBlank { "#$id" },
+            title = withLanguageFlags(baseTitle, flags),
             thumbnailUrl = thumbnail?.path?.takeIf { it.isNotBlank() }?.let { "$THUMB_HOST/$it" },
             author = artists.ifBlank { null },
             artist = artists.ifBlank { null },
@@ -273,7 +275,7 @@ abstract class NHentaiNet :
         // Junk community entries contain '|'.
         val languages = runCatching { fetchTagPage("language") }.getOrDefault(emptyList())
             .filter { '|' !in it.name }
-            .associate { it.name to it.id.toString() }
+            .associate { it.name.capitalized() to it.id.toString() }
             .ifEmpty { DEFAULT_LANGUAGES }
         return FilterDataDto(
             tags = tags.associate { it.name to it.id.toString() },
@@ -314,7 +316,10 @@ abstract class NHentaiNet :
 
     private class RandomFilter : Filter.CheckBox("Random gallery")
 
-    private class LanguageFilter(name: String, val languageId: String) : Filter.CheckBox(name)
+    private class LanguageFilter(name: String, val languageId: String) : Filter.CheckBox(name) {
+        // Display names are capitalised; the search syntax wants the lowercase API name.
+        val searchName: String get() = name.lowercase()
+    }
 
     // Multi-select: tick one or several languages. One language restricts the
     // search to it; several show the union (merged per language, see caller).
@@ -415,22 +420,26 @@ internal fun findTagName(names: List<String>, query: String): String? {
  * Languages section visible in that window (and when the fetch itself fails).
  */
 internal val DEFAULT_LANGUAGES: Map<String, String> = linkedMapOf(
-    "japanese" to "6346",
-    "translated" to "17249",
-    "chinese" to "29963",
-    "english" to "12227",
-    "textless" to "165194",
-    "ukrainian" to "145695",
-    "textless narrative" to "165826",
-    "hebrew" to "160067",
-    "arabic" to "141693",
-    "sanskrit" to "171739",
-    "khmer" to "163209",
-    "romanian" to "158626",
-    "greek" to "156976",
-    "turkish" to "145530",
-    "czech" to "142066",
+    "Japanese" to "6346",
+    "Translated" to "17249",
+    "Chinese" to "29963",
+    "English" to "12227",
+    "Textless" to "165194",
+    "Ukrainian" to "145695",
+    "Textless narrative" to "165826",
+    "Hebrew" to "160067",
+    "Arabic" to "141693",
+    "Sanskrit" to "171739",
+    "Khmer" to "163209",
+    "Romanian" to "158626",
+    "Greek" to "156976",
+    "Turkish" to "145530",
+    "Czech" to "142066",
 )
+
+/** Display names start with a capital ("english" -> "English"); ids/search names stay lowercase. */
+internal fun String.capitalized(): String =
+    if (isEmpty()) this else replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
 
 /** New format nests maps ({"tags": {...}, "languages": {...}}); the old one is flat. */
 internal fun isNewFilterData(data: JsonElement?): Boolean =

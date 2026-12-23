@@ -14,6 +14,39 @@ data class PaginatedGalleriesDto(
     val num_pages: Int = 1,
 )
 
+private data class LanguageFlag(val name: String, val id: Int, val flag: String)
+
+// Languages with a clear flag emoji, mirroring the site's flag icons. Ids are the
+// API's language tag ids (list items carry tag_ids, details carry tag names).
+private val LANGUAGE_FLAG_LIST = listOf(
+    LanguageFlag("japanese", 6346, "🇯🇵"),
+    LanguageFlag("english", 12227, "🇬🇧"),
+    LanguageFlag("chinese", 29963, "🇨🇳"),
+    LanguageFlag("ukrainian", 145695, "🇺🇦"),
+    LanguageFlag("hebrew", 160067, "🇮🇱"),
+    LanguageFlag("khmer", 163209, "🇰🇭"),
+    LanguageFlag("romanian", 158626, "🇷🇴"),
+    LanguageFlag("greek", 156976, "🇬🇷"),
+    LanguageFlag("turkish", 145530, "🇹🇷"),
+    LanguageFlag("czech", 142066, "🇨🇿"),
+)
+
+/** Flag emojis for language names (detail payloads), in order, de-duplicated. */
+internal fun languageFlags(names: Iterable<String>): String {
+    val byName = LANGUAGE_FLAG_LIST.associateBy { it.name }
+    return names.mapNotNull { byName[it.lowercase()]?.flag }.distinct().joinToString("")
+}
+
+/** Flag emojis for language tag ids (list payloads), in order, de-duplicated. */
+internal fun languageFlagsById(ids: Iterable<Int>): String {
+    val byId = LANGUAGE_FLAG_LIST.associateBy { it.id }
+    return ids.mapNotNull { byId[it]?.flag }.distinct().joinToString("")
+}
+
+/** "🇯🇵 Title" style prefix, like the site's listing flags; unchanged when no flag applies. */
+internal fun withLanguageFlags(title: String, flags: String): String =
+    if (flags.isEmpty()) title else "$flags $title"
+
 /** One entry of [PaginatedGalleriesDto.result], also the /galleries/popular list shape. */
 @Serializable
 data class GalleryListItemDto(
@@ -21,10 +54,14 @@ data class GalleryListItemDto(
     val english_title: String = "",
     val japanese_title: String? = null,
     val thumbnail: String = "",
+    val tag_ids: List<Int> = emptyList(),
 ) {
     fun toSManga() = SManga(
         url = "/g/$id/",
-        title = english_title.ifBlank { japanese_title.orEmpty() }.ifBlank { "#$id" },
+        title = withLanguageFlags(
+            english_title.ifBlank { japanese_title.orEmpty() }.ifBlank { "#$id" },
+            languageFlagsById(tag_ids),
+        ),
         thumbnailUrl = if (thumbnail.isBlank()) null else "$THUMB_HOST/$thumbnail",
     )
 }
