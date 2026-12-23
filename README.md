@@ -4,9 +4,9 @@ Extensions in this store: **NHentai.net** (below) and a locally patched
 **MangaDex** build in `mangadex/` (external MANGA Plus chapters shown
 instead of "no chapters"; built by `build-mangadex.yml`, APK in
 [Releases](https://github.com/callmedark44/mihon-extension-store/releases/tag/mangadex-v1.6.8)
-and listed in this store's index — note it shares the package name
-`tachiyomi-all.mangadex` with the Keiyoushi extension, so Mihon only
-shows one of them; disable/remove the Keiyoushi one to use this build).
+and listed in this store's index under its own package
+`tachiyomi-all.mangadexfix`, so it coexists with the Keiyoushi
+MangaDex instead of being deduped against it by Mihon).
 
 ## NHentai.net (Mihon extension)
 

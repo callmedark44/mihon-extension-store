@@ -30,14 +30,14 @@
       },
       {
         "name": "MangaDex",
-        "packageName": "eu.kanade.tachiyomi.extension.all.mangadex",
+        "packageName": "eu.kanade.tachiyomi.extension.all.mangadexfix",
         "resources": {
-          "apkUrl": "https://github.com/callmedark44/mihon-extension-store/releases/download/mangadex-v1.6.8/tachiyomi-all.mangadex-v1.6.8.apk",
+          "apkUrl": "https://github.com/callmedark44/mihon-extension-store/releases/download/mangadex-v1.6.9/tachiyomi-all.mangadexfix-v1.6.9.apk",
           "iconUrl": "https://raw.githubusercontent.com/callmedark44/mihon-extension-store/main/mangadex/res/mipmap-xxxhdpi/ic_launcher.png"
         },
         "extensionLib": "1.6",
-        "versionCode": "106008",
-        "versionName": "1.6.8",
+        "versionCode": "106009",
+        "versionName": "1.6.9",
         "contentWarning": "CONTENT_WARNING_MIXED",
         "sources": [
           {
