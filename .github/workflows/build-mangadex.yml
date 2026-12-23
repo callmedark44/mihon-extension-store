@@ -1,0 +1,76 @@
+name: Build MangaDex extension
+
+# Same pattern as build.yml (NHentai.net): copy this repo's mangadex/ module
+# into a pinned keiyoushi/extensions-source checkout and build only it.
+# The mangadex/ copy is upstream src/all/mangadex with one fix: external
+# chapters (e.g. English chapters licensed to MANGA Plus, listed on MangaDex
+# with 0 pages) are shown as EXTERNAL links instead of being dropped from
+# the chapter list, which made such entries look like they had no chapters.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "mangadex/**"
+      - ".github/workflows/build-mangadex.yml"
+
+concurrency:
+  group: build-mangadex-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout this repo (the extension)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Checkout keiyoushi/extensions-source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: keiyoushi/extensions-source
+          ref: 57de8bdc4ee2cd81717751d6c7cc4b9fa19045e0
+          path: upstream
+
+      - name: Copy extension into src/all/mangadex
+        run: |
+          cp -r mangadex/build.gradle.kts mangadex/proguard-rules.pro mangadex/src mangadex/assets mangadex/res upstream/src/all/mangadex/
+          ls -R upstream/src/all/mangadex | head -n 30
+
+      # Same stable signing key as the NHentai.net build (see build.yml), so
+      # the signingKey for this extension stays the same across releases.
+      - name: Install stable signing key (when configured)
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "${SIGNING_KEYSTORE_B64:-}" ]; then
+            mkdir -p "$HOME/.android"
+            printf '%s' "$SIGNING_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+            echo "Stable signing key installed."
+          else
+            echo "::warning::No SIGNING_KEYSTORE_B64 secret set; this build uses a fresh debug key (signingKey will change every release)."
+          fi
+
+      - name: Set up Java 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Build extension APK (this module only)
+        working-directory: upstream
+        run: |
+          ./gradlew :src:all:mangadex:spotlessApply --console=plain
+          ./gradlew :src:all:mangadex:assembleDebug --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mangadex-apk
+          path: upstream/src/all/mangadex/build/outputs/apk/**/debug/*.apk
+          if-no-files-found: error
