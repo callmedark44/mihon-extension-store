@@ -6,7 +6,12 @@ plugins {
 
 keiyoushi {
     name = "MangaDex"
-    versionCode = 8
+    // Distinct package from Keiyoushi's tachiyomi-all.mangadex, otherwise
+    // Mihon dedupes the two stores' entries by package name and installing
+    // one triggers the other. Source ids derive from name+lang, so they
+    // stay identical to upstream's.
+    pkgName = "all.mangadexfix"
+    versionCode = 9
     contentWarning = ContentWarning.MIXED
 
     listOf(
