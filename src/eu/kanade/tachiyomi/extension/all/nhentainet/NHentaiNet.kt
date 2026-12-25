@@ -20,6 +20,9 @@ import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl
@@ -157,11 +160,19 @@ abstract class NHentaiNet :
         languages: List<String>,
         tagNames: List<String>,
         sort: String,
-    ): MangasPage {
+    ): MangasPage = coroutineScope {
+        // One request per language, in parallel (awaitAll keeps language
+        // order, so merging below is unchanged). Pagination is approximate
+        // by construction: every language is asked for the same page number,
+        // so a union page can repeat or skip entries across page boundaries
+        // when languages have different result counts; distinctBy only
+        // dedupes within the merged page.
         val pages = languages.map { language ->
-            client.get(searchUrl(buildSearchQuery(query, listOf(language), tagNames), sort, page), Fetch.XHR)
-                .parseAs<PaginatedGalleriesDto>()
-        }
+            async {
+                client.get(searchUrl(buildSearchQuery(query, listOf(language), tagNames), sort, page), Fetch.XHR)
+                    .parseAs<PaginatedGalleriesDto>()
+            }
+        }.awaitAll()
         // Ids grow with upload time, so id-descending approximates the API's date order.
         val merged = pages.flatMap { it.result }.distinctBy { it.id }
             .let { if (sort == "date") it.sortedByDescending { item -> item.id } else it }

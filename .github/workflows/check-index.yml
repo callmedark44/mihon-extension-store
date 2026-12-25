@@ -13,6 +13,7 @@ on:
       - "index.json"
       - "index.pb"
       - "build.gradle.kts"
+      - "mangadex/build.gradle.kts"
       - ".github/workflows/check-index.yml"
 
 permissions:
@@ -36,16 +37,16 @@ jobs:
               sys.exit(1)
 
           index = json.load(open("index.json"))
-          ext = index["extensionList"]["extensions"][0]
+          extensions = index["extensionList"]["extensions"]
 
-          gradle = open("build.gradle.kts").read()
-          m = re.search(r"versionCode\s*=\s*(\d+)", gradle)
-          if not m:
-              fail("no versionCode in build.gradle.kts")
-          lib = ext["extensionLib"].split(".")
-          expected = int(lib[0]) * 100000 + int(lib[1]) * 1000 + int(m.group(1))
-          if expected != int(ext["versionCode"]):
-              fail(f"versionCode mismatch: build.gradle.kts implies {expected}, index.json has {ext['versionCode']}")
+          # Every extension in the index must be checked against its own
+          # module's build.gradle.kts, not just extensions[0]: a MangaDex
+          # version bump that only touches mangadex/build.gradle.kts used
+          # to slip past this check and users never got the update.
+          gradle_for = {
+              "eu.kanade.tachiyomi.extension.all.nhentainet": "build.gradle.kts",
+              "eu.kanade.tachiyomi.extension.all.mangadexfix": "mangadex/build.gradle.kts",
+          }
 
           def varint(n):
               out = bytearray()
@@ -57,17 +58,31 @@ jobs:
                       return bytes(out)
 
           payload = gzip.open("index.pb", "rb").read()
-          needles = {
-              "signingKey": index["signingKey"],
-              "apkUrl": ext["resources"]["apkUrl"],
-              "packageName": ext["packageName"],
-              "versionName": ext["versionName"],
-          }
-          for field, value in needles.items():
-              if value.encode() not in payload:
-                  fail(f"index.pb does not contain {field}={value} from index.json (regenerate index.pb)")
-          if varint(expected) not in payload:
-              fail(f"index.pb does not contain versionCode varint for {expected} (regenerate index.pb)")
+          if index["signingKey"].encode() not in payload:
+              fail("index.pb does not contain signingKey from index.json (regenerate index.pb)")
 
-          print(f"OK: index.json/index.pb/versionCode ({expected}) agree at version {ext['versionName']}")
+          for ext in extensions:
+              gradle_path = gradle_for.get(ext["packageName"])
+              if gradle_path is None:
+                  fail(f"no gradle module mapped for {ext['packageName']}; add it to gradle_for in check-index.yml")
+              gradle = open(gradle_path).read()
+              m = re.search(r"versionCode\s*=\s*(\d+)", gradle)
+              if not m:
+                  fail(f"no versionCode in {gradle_path}")
+              lib = ext["extensionLib"].split(".")
+              expected = int(lib[0]) * 100000 + int(lib[1]) * 1000 + int(m.group(1))
+              if expected != int(ext["versionCode"]):
+                  fail(f"{ext['name']} versionCode mismatch: {gradle_path} implies {expected}, index.json has {ext['versionCode']}")
+              needles = {
+                  "apkUrl": ext["resources"]["apkUrl"],
+                  "iconUrl": ext["resources"]["iconUrl"],
+                  "packageName": ext["packageName"],
+                  "versionName": ext["versionName"],
+              }
+              for field, value in needles.items():
+                  if value.encode() not in payload:
+                      fail(f"index.pb does not contain {ext['name']} {field}={value} from index.json (regenerate index.pb)")
+              if varint(expected) not in payload:
+                  fail(f"index.pb does not contain {ext['name']} versionCode varint for {expected} (regenerate index.pb)")
+              print(f"OK: {ext['name']} index.json/index.pb/versionCode ({expected}) agree at version {ext['versionName']}")
           PY

@@ -8,6 +8,11 @@ name: Build MangaDex extension
 # the chapter list, which made such entries look like they had no chapters.
 on:
   workflow_dispatch:
+    inputs:
+      allow_debug_signing:
+        description: "Build with a throwaway debug key if the signing secret is missing (manual test builds only; never release such an APK)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -47,12 +52,19 @@ jobs:
       - name: Install stable signing key (when configured)
         env:
           SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          ALLOW_DEBUG_SIGNING: ${{ inputs.allow_debug_signing }}
         run: |
           if [ -n "${SIGNING_KEYSTORE_B64:-}" ]; then
             printf '%s' "$SIGNING_KEYSTORE_B64" | base64 -d > upstream/signingkey.jks
             echo "Stable signing key installed."
+          elif [ "${ALLOW_DEBUG_SIGNING:-}" = "true" ]; then
+            echo "::warning::No SIGNING_KEYSTORE_B64 secret set; manual debug-signed build (do not release this APK: its signingKey differs from the store index)."
           else
-            echo "::warning::No SIGNING_KEYSTORE_B64 secret set; this build uses a fresh debug key (signingKey will change every release)."
+            # A debug-signed APK cannot update existing installs and its
+            # fingerprint would not match the store index, so a release
+            # build without the secret must fail instead of warning.
+            echo "::error::No SIGNING_KEYSTORE_B64 secret set; refusing to build a debug-signed release APK. Set the signing secrets, or re-run manually with allow_debug_signing for a throwaway test build."
+            exit 1
           fi
 
       - name: Set up Java 17
@@ -70,7 +82,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           # Release (not debug) build so the APK carries the release signature.
-          ./gradlew :src:all:mangadex:spotlessApply --console=plain
+          ./gradlew :src:all:mangadex:spotlessCheck --console=plain
           ./gradlew :src:all:mangadex:assembleRelease --stacktrace
 
       - name: Upload APK

@@ -3,7 +3,7 @@
 Extensions in this store: **NHentai.net** (below) and a locally patched
 **MangaDex** build in `mangadex/` (external MANGA Plus chapters shown
 instead of "no chapters"; built by `build-mangadex.yml`, APK in
-[Releases](https://github.com/callmedark44/mihon-extension-store/releases/tag/mangadex-v1.6.8)
+[Releases](https://github.com/callmedark44/mihon-extension-store/releases/tag/mangadex-v1.6.11)
 and listed in this store's index under its own package
 `tachiyomi-all.mangadexfix`, so it coexists with the Keiyoushi
 MangaDex instead of being deduped against it by Mihon).
@@ -55,9 +55,10 @@ base64 -w0 signingkey.p12   # -> SIGNING_KEYSTORE_B64 secret
 ```
 
 Keep the keystore file and its passwords out of this public repo (secrets +
-an offline backup only). Without the secrets the builds still work but warn
-and fall back to a per-run debug key (and that release's fingerprint must be
-put in `signingKey` by hand).
+an offline backup only). Without the secrets the build workflows fail rather
+than silently producing a debug-signed APK that cannot update existing
+installs; a throwaway debug-signed test build is still possible by running a
+workflow manually with `allow_debug_signing` checked (never release that APK).
 
 ## Build (GitHub Actions, no local Android SDK needed)
 
@@ -68,7 +69,8 @@ into a pinned `keiyoushi/extensions-source` checkout, runs the unit tests
 `nhentai-net-mihon-apk` artifact. Download it from the run page and sideload,
 or open Mihon → Extensions → ⋮ → "Install from file" equivalents per your fork.
 A separate workflow (`check-index.yml`) fails any push where `index.json`,
-`index.pb` and `build.gradle.kts` disagree on version/signing facts.
+`index.pb` and either module's `build.gradle.kts` (root and
+`mangadex/build.gradle.kts`) disagree on version/signing facts.
 
 Anti-spam: no schedule, paths-filtered push trigger, and `cancel-in-progress`
 concurrency — rapid pushes collapse into one run.
