@@ -1,0 +1,95 @@
+name: Build Webtoons extension
+
+# Same pattern as build-mangadex.yml: copy this repo's webtoons/ module
+# into a pinned keiyoushi/extensions-source checkout and build only it.
+# The webtoons/ copy is upstream src/all/webtoons with the download fix:
+# page/cover/thumbnail urls go through swebtoon-phinf.pstatic.net (no
+# Referer needed) instead of webtoon-phinf.pstatic.net, which 403s any
+# request without a webtoons.com Referer and breaks chapter downloads.
+# pkgName all.webtoonsfix keeps it distinct from Keiyoushi's webtoons
+# package so Mihon does not dedupe the two stores' entries.
+on:
+  workflow_dispatch:
+    inputs:
+      allow_debug_signing:
+        description: "Build with a throwaway debug key if the signing secret is missing (manual test builds only; never release such an APK)"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - "webtoons/**"
+      - ".github/workflows/build-webtoons.yml"
+
+concurrency:
+  group: build-webtoons-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout this repo (the extension)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Checkout keiyoushi/extensions-source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: keiyoushi/extensions-source
+          ref: de7742e161c23445efffa8891caeefe93f9a9784
+          path: upstream
+
+      - name: Copy extension into src/all/webtoons
+        run: |
+          cp -r webtoons/build.gradle.kts webtoons/src webtoons/res upstream/src/all/webtoons/
+          ls -R upstream/src/all/webtoons | head -n 30
+
+      # Same stable RELEASE signing key as the other builds (see build.yml),
+      # so the store's single signingKey covers both extensions and Play Protect
+      # does not flag installs as unsigned/debug-signed.
+      - name: Install stable signing key (when configured)
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          ALLOW_DEBUG_SIGNING: ${{ inputs.allow_debug_signing }}
+        run: |
+          if [ -n "${SIGNING_KEYSTORE_B64:-}" ]; then
+            printf '%s' "$SIGNING_KEYSTORE_B64" | base64 -d > upstream/signingkey.jks
+            echo "Stable signing key installed."
+          elif [ "${ALLOW_DEBUG_SIGNING:-}" = "true" ]; then
+            echo "::warning::No SIGNING_KEYSTORE_B64 secret set; manual debug-signed build (do not release this APK: its signingKey differs from the store index)."
+          else
+            # A debug-signed APK cannot update existing installs and its
+            # fingerprint would not match the store index, so a release
+            # build without the secret must fail instead of warning.
+            echo "::error::No SIGNING_KEYSTORE_B64 secret set; refusing to build a debug-signed release APK. Set the signing secrets, or re-run manually with allow_debug_signing for a throwaway test build."
+            exit 1
+          fi
+
+      - name: Set up Java 17
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Build extension APK (this module only)
+        working-directory: upstream
+        env:
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.SIGNING_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          # Release (not debug) build so the APK carries the release signature.
+          ./gradlew :src:all:webtoons:spotlessCheck --console=plain
+          ./gradlew :src:all:webtoons:assembleRelease --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: webtoons-apk
+          path: upstream/src/all/webtoons/build/outputs/apk/**/release/*.apk
+          if-no-files-found: error

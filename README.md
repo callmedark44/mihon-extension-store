@@ -1,7 +1,15 @@
 # Mihon extension store
 
-Extensions in this store: **NHentai.net** (below) and a locally patched
-**MangaDex** build in `mangadex/` (external MANGA Plus chapters shown
+Extensions in this store: **NHentai.net** (below), a locally patched
+**MangaDex** build in `mangadex/`, and a locally patched **Webtoons.com**
+build in `webtoons/` (chapter downloads fixed: page/cover/thumbnail urls
+use `swebtoon-phinf.pstatic.net`, which needs no Referer, instead of
+`webtoon-phinf.pstatic.net`, which 403s requests without a webtoons.com
+Referer; built by `build-webtoons.yml`, APK in
+[Releases](https://github.com/callmedark44/mihon-extension-store/releases/tag/webtoons-v1.6.10)
+and listed under its own package `tachiyomi-all.webtoonsfix`, so it
+coexists with the Keiyoushi Webtoons.com instead of being deduped against
+it by Mihon; source ids are upstream's, so library entries keep working) (external MANGA Plus chapters shown
 instead of "no chapters"; built by `build-mangadex.yml`, APK in
 [Releases](https://github.com/callmedark44/mihon-extension-store/releases/tag/mangadex-v1.6.11)
 and listed in this store's index under its own package
@@ -25,15 +33,15 @@ In Mihon: Settings → Browse → Extension stores → add this URL:
 https://raw.githubusercontent.com/callmedark44/mihon-extension-store/main/index.pb
 ```
 
-`index.pb` (gzip'd protobuf, generated from `index.json` — regenerate both
-together when bumping) points Mihon at the signed APK in
+`index.pb` (gzip'd protobuf, generated from `index.json` with
+`tools/generate_index_pb.py` — regenerate both together when bumping) points Mihon at the signed APK in
 [Releases](https://github.com/callmedark44/mihon-extension-store/releases/tag/v1.6.7).
 `signingKey` in the index is the signer cert's SHA-256 fingerprint; it must
 stay the same for every release or existing installs cannot update.
 
 ### Signing (one stable release key)
 
-Both extensions are signed with one shared release key (the store index has a
+All extensions are signed with one shared release key (the store index has a
 single `signingKey` for all of them) and built with `assembleRelease`. A debug
 cert would make Play Protect flag installs as unsigned/unsafe. The workflows
 install the keystore from the repo secrets (`SIGNING_KEYSTORE_B64`,
@@ -41,7 +49,7 @@ install the keystore from the repo secrets (`SIGNING_KEYSTORE_B64`,
 `upstream/signingkey.jks`; the upstream plugin then signs the APK and the
 extension jar with it. Its fingerprint is `signingKey` in the index.
 To rotate it: generate a new release keystore anywhere private, back it up
-outside this repo, replace the four secrets, rebuild both extensions, then
+outside this repo, replace the four secrets, rebuild all extensions, then
 update `signingKey` and regenerate `index.json`/`index.pb` (users must
 reinstall once — a new signer cannot update over the old one):
 

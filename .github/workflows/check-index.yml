@@ -14,6 +14,7 @@ on:
       - "index.pb"
       - "build.gradle.kts"
       - "mangadex/build.gradle.kts"
+      - "webtoons/build.gradle.kts"
       - ".github/workflows/check-index.yml"
 
 permissions:
@@ -46,6 +47,7 @@ jobs:
           gradle_for = {
               "eu.kanade.tachiyomi.extension.all.nhentainet": "build.gradle.kts",
               "eu.kanade.tachiyomi.extension.all.mangadexfix": "mangadex/build.gradle.kts",
+              "eu.kanade.tachiyomi.extension.all.webtoonsfix": "webtoons/build.gradle.kts",
           }
 
           def varint(n):
