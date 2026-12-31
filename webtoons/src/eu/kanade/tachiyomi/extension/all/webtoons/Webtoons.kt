@@ -93,8 +93,7 @@ abstract class Webtoons :
     // The same files on swebtoon-phinf.pstatic.net need no Referer at all
     // (verified live: 403 vs 200 for the same page image), so every image
     // url this source hands out goes through that host instead.
-    private fun String?.viaImageCdn(): String? =
-        this?.replace("://webtoon-phinf.pstatic.net/", "://swebtoon-phinf.pstatic.net/")
+    private fun String?.viaImageCdn(): String? = this?.replace("://webtoon-phinf.pstatic.net/", "://swebtoon-phinf.pstatic.net/")
 
     override fun getImageRequest(page: Page): Request = Request.Builder()
         .url(page.imageUrl!!)
@@ -270,8 +269,10 @@ abstract class Webtoons :
         return SManga(
             url = getUrlWithoutDomain(document.location().toHttpUrl().newBuilder().removeAllQueryParameters("readingLanguageCode").build().toString()),
             title = document.selectFirst("h1.subj, h3.subj")!!.text(),
-            thumbnailUrl = (thumbnailUrl?.takeIf { it.toHttpUrl().pathSegments.last() != bannerFile }
-                ?: document.selectFirst("head meta[property=\"og:image\"]")?.attr("content")).viaImageCdn(),
+            thumbnailUrl = (
+                thumbnailUrl?.takeIf { it.toHttpUrl().pathSegments.last() != bannerFile }
+                    ?: document.selectFirst("head meta[property=\"og:image\"]")?.attr("content")
+                ).viaImageCdn(),
             banner = document.selectFirst(".detail_bg")?.attr("style")?.substringAfter("url('", "")?.substringBefore("')")?.ifEmpty { null }.viaImageCdn(),
             author = authors.ifEmpty { artists }.names(),
             artist = artists.ifEmpty { authors }.names(),
