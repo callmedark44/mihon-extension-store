@@ -95,8 +95,13 @@ abstract class Webtoons :
     // url this source hands out goes through that host instead.
     private fun String?.viaImageCdn(): String? = this?.replace("://webtoon-phinf.pstatic.net/", "://swebtoon-phinf.pstatic.net/")
 
+    // Plain image requests: browser fetch-metadata (Sec-Fetch-Site: cross-site
+    // etc.) on the pstatic CDN only invites hotlink checks; the swebtoon host
+    // serves the file to a plain GET with a webtoons.com Referer.
+    override val imageFetch: Fetch get() = Fetch.NONE
+
     override fun getImageRequest(page: Page): Request = Request.Builder()
-        .url(page.imageUrl!!)
+        .url(page.imageUrl!!.viaImageCdn()!!)
         .headers(headers)
         .header("Referer", "$baseUrl/")
         .build()
@@ -439,13 +444,24 @@ abstract class Webtoons :
     )
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
-        val document = client.get(getChapterUrl(chapter), Fetch.DOCUMENT).asJsoup()
+        var document = client.get(getChapterUrl(chapter), Fetch.DOCUMENT).asJsoup()
         val useMaxQuality = useMaxQualityPref()
 
-        val imageUrls = document.select("div#_imageList > img")
-            .map { it.attr("data-url").ifBlank { it.absUrl("src") } }
+        fun imageUrlsIn(doc: Document) = doc.select("div#_imageList > img, img._images")
+            .map { it.attr("data-url").ifBlank { it.attr("data-src") }.ifBlank { it.absUrl("src") } }
             .filter(String::isNotBlank)
+            .distinct()
             .map { it.viaImageCdn()!! }
+
+        var imageUrls = imageUrlsIn(document)
+        if (imageUrls.isEmpty()) {
+            // Age-gate/region interstitials and the desktop viewer sometimes
+            // come back without the image list; the mobile viewer for the
+            // same chapter carries it.
+            val mobileChapterUrl = getChapterUrl(chapter).replace(baseUrl, mobileUrl)
+            document = client.get(mobileChapterUrl, Fetch.DOCUMENT).asJsoup()
+            imageUrls = imageUrlsIn(document)
+        }
         val pages = imageUrls.mapIndexed { i, url ->
             val imageUrl = url.toHttpUrl()
             val pageUrl = if (useMaxQuality && imageUrl.queryParameter("type") == "q90") {
@@ -455,6 +471,12 @@ abstract class Webtoons :
             }
             Page(i, imageUrl = pageUrl.toString())
         }.ifEmpty { fetchMotionToonPages(document) }.toMutableList()
+
+        // An empty page list makes Mihon's downloader silently never start;
+        // fail loudly so the queue shows why (age gate / region block / login).
+        if (pages.isEmpty()) {
+            throw Exception("No pages found for this chapter (age gate, region block, or login required on webtoons.com)")
+        }
 
         if (showAuthorsNotesPref()) {
             val note = document.select("div.creator_note p.author_text").text()
@@ -498,8 +520,8 @@ abstract class Webtoons :
 
     private suspend fun fetchMotionToonPages(document: Document): List<Page> {
         val html = document.toString()
-        val docUrl = DOCUMENT_URL_REGEX.find(html)!!.groupValues[1]
-        val motionToonPath = MOTION_TOON_PATH_REGEX.find(html)!!.groupValues[1]
+        val docUrl = DOCUMENT_URL_REGEX.find(html)?.groupValues?.get(1) ?: return emptyList()
+        val motionToonPath = MOTION_TOON_PATH_REGEX.find(html)?.groupValues?.get(1) ?: return emptyList()
         val motionToonImages = client.get(docUrl, Fetch.XHR).parseAs<MotionToonResponse>().assets.images
 
         return motionToonImages.entries
