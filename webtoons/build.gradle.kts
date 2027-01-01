@@ -12,7 +12,7 @@ keiyoushi {
     // explicit ids below are upstream's), so they stay identical to
     // upstream's and existing library entries keep working.
     pkgName = "all.webtoonsfix"
-    versionCode = 11
+    versionCode = 12
     contentWarning = ContentWarning.SAFE
 
     listOf("en", "id", "th", "es", "fr", "zh-Hant", "de").forEach { langCode ->

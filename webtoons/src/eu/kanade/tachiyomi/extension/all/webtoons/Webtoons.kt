@@ -38,6 +38,7 @@ import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 import java.net.SocketException
 import java.time.LocalDate
+import java.util.concurrent.TimeUnit
 import java.util.Locale
 import kotlin.io.encoding.Base64
 import kotlin.math.round
@@ -60,6 +61,13 @@ abstract class Webtoons :
     override val supportRelatedMangasBySearch = true
 
     override fun OkHttpClient.Builder.configureClient() = apply {
+        // Mihon's downloader has no timeout of its own around getPageList or
+        // getImage: a stalled connection (viewer page or CDN) leaves the
+        // download circle spinning forever instead of erroring/retrying.
+        // Cap every call so a hang becomes a visible, retryable failure.
+        connectTimeout(20, TimeUnit.SECONDS)
+        readTimeout(60, TimeUnit.SECONDS)
+        callTimeout(120, TimeUnit.SECONDS)
         addCookie(
             domain = { "webtoons.com" },
             cookies = {
@@ -88,20 +96,23 @@ abstract class Webtoons :
     private val audioUrls = LruCache<String, AudioInfo>(10)
 
     // webtoon-phinf.pstatic.net hotlink-blocks (403) any request whose
-    // Referer is not webtoons.com's own, which is what breaks chapter
-    // downloads whenever the app's downloader sends no/another Referer.
-    // The same files on swebtoon-phinf.pstatic.net need no Referer at all
-    // (verified live: 403 vs 200 for the same page image), so every image
-    // url this source hands out goes through that host instead.
+    // Referer is not webtoons.com's own. Page images go through
+    // getImageRequest below, which sends that Referer, so they stay on the
+    // original host: it answers in ~0.7s where the swebtoon mirror took
+    // ~2.5s for the same file (verified live), and on slow/filtered
+    // networks the mirror stalls badly enough that downloads never move.
+    // Covers/banners/thumbnails are loaded by the app itself without our
+    // Referer, so only those go through the swebtoon host, which needs no
+    // Referer at all (verified live: 403 vs 200 for the same image).
     private fun String?.viaImageCdn(): String? = this?.replace("://webtoon-phinf.pstatic.net/", "://swebtoon-phinf.pstatic.net/")
 
     // Plain image requests: browser fetch-metadata (Sec-Fetch-Site: cross-site
-    // etc.) on the pstatic CDN only invites hotlink checks; the swebtoon host
-    // serves the file to a plain GET with a webtoons.com Referer.
+    // etc.) on the pstatic CDN only invites hotlink checks; a plain GET with
+    // a webtoons.com Referer is what the CDN serves.
     override val imageFetch: Fetch get() = Fetch.NONE
 
     override fun getImageRequest(page: Page): Request = Request.Builder()
-        .url(page.imageUrl!!.viaImageCdn()!!)
+        .url(page.imageUrl!!)
         .headers(headers)
         .header("Referer", "$baseUrl/")
         .build()
@@ -444,24 +455,41 @@ abstract class Webtoons :
     )
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
-        var document = client.get(getChapterUrl(chapter), Fetch.DOCUMENT).asJsoup()
         val useMaxQuality = useMaxQualityPref()
 
-        fun imageUrlsIn(doc: Document) = doc.select("div#_imageList > img, img._images")
-            .map { it.attr("data-url").ifBlank { it.attr("data-src") }.ifBlank { it.absUrl("src") } }
-            .filter(String::isNotBlank)
-            .distinct()
-            .map { it.viaImageCdn()!! }
-
-        var imageUrls = imageUrlsIn(document)
-        if (imageUrls.isEmpty()) {
-            // Age-gate/region interstitials and the desktop viewer sometimes
-            // come back without the image list; the mobile viewer for the
-            // same chapter carries it.
-            val mobileChapterUrl = getChapterUrl(chapter).replace(baseUrl, mobileUrl)
-            document = client.get(mobileChapterUrl, Fetch.DOCUMENT).asJsoup()
-            imageUrls = imageUrlsIn(document)
+        fun imageUrlsIn(doc: Document): List<String> {
+            // Desktop viewer: <img class="_images" data-url="...?type=q90">
+            val fromImgs = doc.select("div#_imageList > img, img._images")
+                .map { it.attr("data-url").ifBlank { it.attr("data-src") }.ifBlank { it.absUrl("src") } }
+                .filter(String::isNotBlank)
+            if (fromImgs.isNotEmpty()) return fromImgs.distinct()
+            // Mobile viewer has no page <img> tags at all: the pages live in
+            // a JS array, `var imageList = [{ url: "https://...", ... }]`
+            // (verified live; the img selector alone never matches there).
+            val html = doc.html()
+            val listBody = IMAGE_LIST_REGEX.find(html)?.groupValues?.get(1) ?: return emptyList()
+            return IMAGE_LIST_URL_REGEX.findAll(listBody).map { it.groupValues[1] }.distinct().toList()
         }
+
+        // Age-gate/region interstitials and the desktop viewer sometimes
+        // come back without the image list (or fail outright); the mobile
+        // viewer for the same chapter carries it.
+        var document: Document? = null
+        var imageUrls: List<String> = emptyList()
+        try {
+            val desktop = client.get(getChapterUrl(chapter), Fetch.DOCUMENT).asJsoup()
+            document = desktop
+            imageUrls = imageUrlsIn(desktop)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+        if (imageUrls.isEmpty()) {
+            val mobileChapterUrl = getChapterUrl(chapter).replace(baseUrl, mobileUrl)
+            val mobile = client.get(mobileChapterUrl, Fetch.DOCUMENT).asJsoup()
+            document = mobile
+            imageUrls = imageUrlsIn(mobile)
+        }
+        val doc = document!!
         val pages = imageUrls.mapIndexed { i, url ->
             val imageUrl = url.toHttpUrl()
             val pageUrl = if (useMaxQuality && imageUrl.queryParameter("type") == "q90") {
@@ -470,7 +498,7 @@ abstract class Webtoons :
                 imageUrl
             }
             Page(i, imageUrl = pageUrl.toString())
-        }.ifEmpty { fetchMotionToonPages(document) }.toMutableList()
+        }.ifEmpty { fetchMotionToonPages(doc) }.toMutableList()
 
         // An empty page list makes Mihon's downloader silently never start;
         // fail loudly so the queue shows why (age gate / region block / login).
@@ -479,10 +507,10 @@ abstract class Webtoons :
         }
 
         if (showAuthorsNotesPref()) {
-            val note = document.select("div.creator_note p.author_text").text()
+            val note = doc.select("div.creator_note p.author_text").text()
 
             if (note.isNotEmpty()) {
-                val creator = document.select("div.creator_note .author_name span").text()
+                val creator = doc.select("div.creator_note .author_name span").text()
 
                 pages += Page(
                     pages.size,
@@ -492,7 +520,7 @@ abstract class Webtoons :
         }
 
         // After the author's notes, so the last track covers them too
-        document.selectFirst("script:containsData(__audioProperties__)")?.data()
+        doc.selectFirst("script:containsData(__audioProperties__)")?.data()
             ?.let { BGM_LIST_REGEX.find(it)?.groupValues?.get(1)?.parseAs<List<EpisodeBgm>>() }
             ?.trackPerPage(imageUrls, pages.size)
             ?.forEachIndexed { i, audioId -> pages[i].musicKey = audioId }
@@ -527,7 +555,7 @@ abstract class Webtoons :
         return motionToonImages.entries
             .filter { it.key.contains("layer") }
             .mapIndexed { i, entry ->
-                Page(i, imageUrl = (motionToonPath + entry.value).viaImageCdn()!!)
+                Page(i, imageUrl = motionToonPath + entry.value)
             }
     }
 
@@ -571,6 +599,9 @@ private val ART_ROLES = setOf("Art by", "Zeichnungen von", "Dessin par", "Digamb
 
 private val REGIONAL_RATINGS_REGEX = Regex("""regionalContentRatingMap:\s*(\{.*?\})""")
 private val SOURCE_LANGUAGE_REGEX = Regex("""sourceLanguageCode:\s*"([^"]+)"""")
+
+private val IMAGE_LIST_REGEX = Regex("""var imageList\s*=\s*\[(.*?)];""", RegexOption.DOT_MATCHES_ALL)
+private val IMAGE_LIST_URL_REGEX = Regex("""url:\s*"(https://[^"]+)"""")
 
 private val BGM_LIST_REGEX = Regex("""episodeBgmList:\s*(\[(?:\{.*?\})?\])""")
 
